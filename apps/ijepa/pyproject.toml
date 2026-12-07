@@ -1,0 +1,18 @@
+[project]
+name = "ijepa"
+version = "0.1.0"
+description = "I-JEPA experiments for World Model Playground."
+requires-python = ">=3.12"
+dependencies = [
+    "datasets>=5.2.0",
+    "huggingface-hub>=2.6.0",
+    "ipywidgets>=8.1.9",
+    "jupyterlab>=4.6.7",
+    "matplotlib>=3.11.2",
+    "pandas>=3.1.2",
+    "pillow>=13.0.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

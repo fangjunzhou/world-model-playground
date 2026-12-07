@@ -1,6 +1,7 @@
 # Misc
 .DS_Store
 .direnv/
+/.cache/
 
 # Python
 __pycache__/

@@ -8,6 +8,9 @@ from the repository root.
 With Nix flakes enabled, run `nix develop` to enter the development shell. If
 you use nix-direnv, `direnv allow` loads the same shell.
 
+The shell puts Hugging Face caches under `.cache/huggingface/` in the repository
+root. Launch JupyterLab from this shell to use those cache paths.
+
 ## Install and run
 
 ```sh
@@ -17,6 +20,15 @@ uv run --locked python -m world_model_playground
 
 `uv sync` creates `.venv` and installs the package in editable mode. The starter
 module prints `Hello World!`.
+
+## Workspace projects
+
+Install `ijepa` from `apps/ijepa/` alongside the root package in the shared
+environment.
+
+```sh
+uv sync --locked --all-packages
+```
 
 ## Format, lint, and test
 

@@ -27,6 +27,14 @@
                 uv
               ];
               shellHook = ''
+                world_model_hf_cache="$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.cache/huggingface"
+                export HF_HUB_CACHE="$world_model_hf_cache/hub"
+                export HF_DATASETS_CACHE="$world_model_hf_cache/datasets"
+                export HF_XET_CACHE="$world_model_hf_cache/xet"
+                export HF_ASSETS_CACHE="$world_model_hf_cache/assets"
+                export HF_MODULES_CACHE="$world_model_hf_cache/modules"
+                unset world_model_hf_cache
+
                 # Create the virtual environment if it doesn't exist
                 if [ -d .venv ]; then
                   # Activate the virtual environment
