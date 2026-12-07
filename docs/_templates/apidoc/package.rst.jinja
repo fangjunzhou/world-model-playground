@@ -1,0 +1,15 @@
+# `{{ pkgname }}`
+
+```{eval-rst}
+.. automodule:: {{ pkgname }}
+```
+
+{% if subpackages or submodules %}
+```{toctree}
+:maxdepth: 1
+
+{% for name in subpackages + submodules %}
+{{ name }}
+{% endfor %}
+```
+{% endif %}
