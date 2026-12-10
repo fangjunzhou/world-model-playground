@@ -6,6 +6,7 @@ A Python playground for world models.
 :maxdepth: 2
 
 getting-started
+ijepa
 api-reference
 building-documentation
 ```

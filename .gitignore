@@ -2,6 +2,8 @@
 .DS_Store
 .direnv/
 /.cache/
+/apps/ijepa/notebooks/.cache/tensorboard/
+/apps/ijepa/artifacts/
 
 # Python
 __pycache__/
