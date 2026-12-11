@@ -1,6 +1,7 @@
 """Sana flow matching and RGB sampling conditioned on I-JEPA crop features."""
 
 from collections.abc import Mapping
+from math import isfinite
 
 import torch
 from diffusers import (
@@ -46,19 +47,30 @@ class SanaRCDM(nn.Module):
         self.feature_norm = nn.LayerNorm(feature_dim)
         self.feature_proj = nn.Linear(feature_dim, transformer.config.caption_channels)
 
-    def forward(self, latents: Tensor, timesteps: Tensor, features: Tensor) -> Tensor:
-        """Predict flow velocity given noisy latents and row-major crop tokens."""
-        if features.shape != (latents.size(0), *self.positions.shape[1:]):
-            raise ValueError(
-                f"features must have shape (batch, {self.crop_patches**2}, "
-                f"{self.feature_proj.in_features})."
+    def forward(
+        self, latents: Tensor, timesteps: Tensor, features: Tensor | None
+    ) -> Tensor:
+        """Predict flow velocity, with optional row-major crop tokens."""
+        mask = None
+        if features is None:
+            condition = self.feature_proj.weight.new_zeros(
+                (latents.size(0), 1, self.feature_proj.out_features)
             )
-        features = features.to(dtype=self.feature_proj.weight.dtype)
-        condition = self.feature_proj(self.feature_norm(features) + self.positions)
+            # Sana passes 3D masks through to attention as boolean masks.
+            mask = condition.new_zeros((latents.size(0), 1, 1), dtype=torch.bool)
+        else:
+            if features.shape != (latents.size(0), *self.positions.shape[1:]):
+                raise ValueError(
+                    f"features must have shape (batch, {self.crop_patches**2}, "
+                    f"{self.feature_proj.in_features})."
+                )
+            features = features.to(dtype=self.feature_proj.weight.dtype)
+            condition = self.feature_proj(self.feature_norm(features) + self.positions)
         return self.transformer(
             hidden_states=latents,
             timestep=timesteps,
             encoder_hidden_states=condition,
+            encoder_attention_mask=mask,
             return_dict=False,
         )[0]
 
@@ -160,11 +172,14 @@ def sample_sana_rgb(
     features: Tensor,
     *,
     steps: int = 25,
+    condition_scale: float = 1.0,
     generator: torch.Generator | None = None,
 ) -> Tensor:
-    """Sample one RGB crop in [0, 1] for each set of conditioning tokens."""
+    """Sample RGB crops in [0, 1] with classifier-free guidance on flow velocity."""
     if steps <= 0:
         raise ValueError("steps must be positive.")
+    if not isfinite(condition_scale) or condition_scale < 0:
+        raise ValueError("condition_scale must be finite and nonnegative.")
     model.eval()
     scheduler = FlowMatchEulerDiscreteScheduler.from_config(scheduler.config)
     scheduler.set_timesteps(steps, device=features.device)
@@ -175,8 +190,13 @@ def sample_sana_rgb(
         dtype=model.transformer.dtype,
         generator=generator,
     )
+    conditioning = None if condition_scale == 0.0 else features
     for step in scheduler.timesteps:
-        velocity = model(latents, step.expand(len(features)), features)
+        timestep = step.expand(len(features))
+        velocity = model(latents, timestep, conditioning)
+        if condition_scale not in (0.0, 1.0):
+            unconditioned = model(latents, timestep, None)
+            velocity = unconditioned + condition_scale * (velocity - unconditioned)
         latents = scheduler.step(velocity, step, latents).prev_sample
     pixels = vae.decode(latents.to(dtype=vae.dtype) / vae.config.scaling_factor).sample
     return (pixels.float() / 2 + 0.5).clamp_(0, 1)

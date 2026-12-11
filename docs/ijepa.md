@@ -163,12 +163,23 @@ and pastes the decoded RGB crop into the image. A separate cell decodes the
 same patch positions from the unmasked image's I-JEPA target-encoder features
 and compares both reconstructions against the original crop.
 
-The final section samples four Sana RCDM face completions from the predicted
-features and four from the ground-truth features. Each pair starts from the same
-noise. By default the notebook opens the most recently saved `sana-rcdm-*.pt`
-checkpoint in `apps/ijepa-rcdm/artifacts/` and runs 25 denoising steps per sample.
-Set `sana_checkpoint` to select a checkpoint trained for the same crop size as
-the face mask.
+## Complete a masked face with Sana RCDM
+
+```sh
+uv run --locked --package ijepa-rcdm jupyter lab apps/ijepa-rcdm/notebooks/decode-masked-face-rcdm.ipynb
+```
+
+Set `image_path` to your portrait and `mask_path` to a grayscale mask of the
+same size. White pixels are replaced and black pixels are preserved. The mask
+must fit in one patch-aligned square at the checkpoint's crop size. Leave
+`mask_path` as `None` to use the square centered on `face_center`.
+
+The notebook samples four completions from predicted features and four from
+ground-truth features. Each pair starts from the same noise. By default it
+opens the most recently saved `sana-rcdm-*.pt` checkpoint in
+`apps/ijepa-rcdm/artifacts/` and runs 50 denoising steps per sample. Use
+`sana_checkpoint` to choose another checkpoint and `condition_scale` to adjust
+guidance.
 
 ## Fine-tune Sana on I-JEPA features
 
@@ -201,8 +212,17 @@ TensorBoard records training and validation flow MSE under
 reference under `apps/ijepa-rcdm/artifacts/`.
 
 To sample from the saved weights, set `checkpoint_path` to your training output
-and run this with `predicted_features` from the masked-face notebook. The
-notebook mask must match the checkpoint's crop size.
+and run this with `predicted_features` from the
+[Sana RCDM face notebook](#complete-a-masked-face-with-sana-rcdm). The notebook
+crop and checkpoint crop must match.
+
+At each guided denoising step, Sana predicts the velocity twice using the same
+noisy latent and timestep. The conditioned pass sees I-JEPA tokens. The
+unconditioned pass masks out cross-attention conditioning entirely. The sampler
+uses `v_uncond + condition_scale * (v_cond - v_uncond)` for the scheduler update.
+`condition_scale=1.0` uses only the conditioned pass and `0.0` uses only the
+unconditioned pass. The current checkpoints were fine-tuned with I-JEPA features
+on every example, so the unconditioned path is an inference-time baseline.
 
 ```python
 import torch
@@ -216,7 +236,9 @@ model, vae, scheduler = load_sana_rcdm(
 )
 model.load_trainable_state_dict(checkpoint["trainable"])
 device = predicted_features.device
-crops = sample_sana_rgb(model.to(device), vae.to(device), scheduler, predicted_features)
+crops = sample_sana_rgb(
+    model.to(device), vae.to(device), scheduler, predicted_features, condition_scale=2.0
+)
 ```
 
 ## Encode and predict image patches

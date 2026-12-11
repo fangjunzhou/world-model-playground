@@ -81,6 +81,46 @@ def test_sana_checkpoint_flow_step_and_sampling(tmp_path: Path) -> None:
     assert rgb.shape == (2, 3, 8, 8)
     assert torch.all((0 <= rgb) & (rgb <= 1))
     expected = sample_sana_rgb(
-        model, vae, scheduler, features, steps=2, generator=generator.manual_seed(18)
+        model,
+        vae,
+        scheduler,
+        features,
+        steps=2,
+        condition_scale=1.0,
+        generator=generator.manual_seed(18),
     )
     torch.testing.assert_close(rgb, expected)
+
+    preview_schedule = type(scheduler).from_config(scheduler.config)
+    preview_schedule.set_timesteps(1)
+    step = preview_schedule.timesteps[0]
+    noise = torch.randn(latents.shape, generator=generator.manual_seed(18))
+    with torch.inference_mode():
+        conditioned = restored(noise, step.expand(len(features)), features)
+        unconditioned = restored(noise, step.expand(len(features)), None)
+        zero_conditioned = restored(
+            noise, step.expand(len(features)), torch.zeros_like(features)
+        )
+        assert not torch.allclose(unconditioned, zero_conditioned)
+        for scale, velocity in (
+            (0.0, unconditioned),
+            (2.0, 2 * conditioned - unconditioned),
+        ):
+            preview_schedule.set_timesteps(1)
+            denoised = preview_schedule.step(velocity, step, noise).prev_sample
+            decoded = vae.decode(denoised / vae.config.scaling_factor).sample
+            expected = (decoded / 2 + 0.5).clamp(0, 1)
+            samples = sample_sana_rgb(
+                restored,
+                vae,
+                scheduler,
+                features,
+                steps=1,
+                condition_scale=scale,
+                generator=generator.manual_seed(18),
+            )
+            torch.testing.assert_close(samples, expected)
+
+    for scale in (-1.0, float("inf"), float("nan")):
+        with pytest.raises(ValueError, match="finite and nonnegative"):
+            sample_sana_rgb(restored, vae, scheduler, features, condition_scale=scale)
