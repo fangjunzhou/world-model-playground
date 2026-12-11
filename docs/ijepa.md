@@ -103,6 +103,122 @@ It requires a Hugging Face account with ImageNet-1k access.
 uv run --locked --package ijepa jupyter lab apps/ijepa/notebooks/image-net.ipynb
 ```
 
+The I-JEPA RCDM gallery uses the same ImageNet access. It displays sampled
+validation crops alongside patch-feature maps from Meta's ViT-H/14 target
+encoder. The notebook fits one PCA per gallery and caches the 10.4 GB checkpoint
+under `.cache/rcdm/`.
+
+```sh
+uv run --locked --package ijepa-rcdm jupyter lab apps/ijepa-rcdm/notebooks/image-net.ipynb
+```
+
+## Train an RGB decoder
+
+Open the crop decoder notebook after authenticating with Hugging Face for
+ImageNet-1k.
+
+```sh
+uv run --locked --package ijepa-rcdm jupyter lab apps/ijepa-rcdm/notebooks/train-rgb-decoder.ipynb
+```
+
+Set `subset_size` and `validation_size` in the notebook to choose the ImageNet
+subsets. The notebook resizes each full image to 224 × 224, encodes all patches
+with the frozen ViT-H/14 target encoder, then samples a patch-aligned square.
+The decoder receives the selected tokens in row-major order and learns to
+reconstruct the matching RGB crop. The default 7 × 7 token crops correspond to
+98 × 98 pixels. The decoder uses eight Transformer blocks with width 768 and
+12 attention heads. The notebook shows held-out reconstructions and saves the
+decoder configuration with its weights.
+
+After authenticating with Hugging Face for ImageNet-1k, run the decoder training
+script from the repository root for full-image reconstruction.
+
+```sh
+uv run --locked --package ijepa-rcdm python apps/ijepa-rcdm/scripts/train-rgb-decoder.py
+```
+
+The script freezes Meta's ViT-H/14 target encoder and trains a transformer to
+reconstruct the same 224 × 224 RGB crop from its 256 patch embeddings. The
+decoder predicts pixels in `[0, 1]` and minimizes mean absolute pixel error.
+The script shares the gallery's cached encoder checkpoint. Use
+`--encoder-checkpoint` to point to another copy of the official checkpoint.
+
+Use `--help` to see the subset, epoch, device, and batch settings. Reduce
+`--microbatch-size` for a smaller GPU. Gradient accumulation preserves the
+effective `--batch-size`. The script logs `train/loss` and `val/loss` under
+`.cache/tensorboard/` and saves the decoder and optimizer states to
+`apps/ijepa-rcdm/artifacts/`. Use
+`ijepa_rcdm.models.RGBDecoder.from_checkpoint(checkpoint)` to restore either
+the new decoder or an earlier checkpoint.
+
+## Decode a masked face
+
+```sh
+uv run --locked --package ijepa-rcdm jupyter lab apps/ijepa-rcdm/notebooks/decode-masked-face.ipynb
+```
+
+The notebook opens the most recently saved RGB crop decoder. It masks a face
+with a patch-aligned square, predicts the hidden features from visible context,
+and pastes the decoded RGB crop into the image. A separate cell decodes the
+same patch positions from the unmasked image's I-JEPA target-encoder features
+and compares both reconstructions against the original crop.
+
+The final section samples four Sana RCDM face completions from the predicted
+features and four from the ground-truth features. Each pair starts from the same
+noise. By default the notebook opens the most recently saved `sana-rcdm-*.pt`
+checkpoint in `apps/ijepa-rcdm/artifacts/` and runs 25 denoising steps per sample.
+Set `sana_checkpoint` to select a checkpoint trained for the same crop size as
+the face mask.
+
+## Fine-tune Sana on I-JEPA features
+
+After authenticating for ImageNet-1k, open the Sana training notebook from the
+repository root. After saving the checkpoint, the notebook plots the training
+and validation flow loss and samples RGB crops for held-out ImageNet images.
+
+```sh
+uv sync --locked --all-packages
+uv run --locked --package ijepa-rcdm jupyter lab apps/ijepa-rcdm/notebooks/train-sana-rcdm.ipynb
+```
+
+The command-line script uses the same training workflow.
+
+```sh
+uv run --locked --package ijepa-rcdm python apps/ijepa-rcdm/scripts/train-sana-rcdm.py
+```
+
+Training starts from Sana-600M at 512 pixels. The frozen I-JEPA context
+encoder sees the patches outside a random square, and the predictor supplies
+the row-major crop tokens. A trainable projection passes them into Sana's
+cross-attention. The DC-AE encodes the matching RGB crop at Sana's native
+resolution. Training updates the projection and Sana's caption and
+cross-attention layers with the checkpoint's shifted flow-matching objective.
+[Sana checkpoint](https://huggingface.co/Efficient-Large-Model/Sana_600M_512px_diffusers)
+
+Use `--help` to adjust the ImageNet subsets, effective batch size, and device.
+TensorBoard records training and validation flow MSE under
+`.cache/tensorboard/`. The script saves the updated layers and base checkpoint
+reference under `apps/ijepa-rcdm/artifacts/`.
+
+To sample from the saved weights, set `checkpoint_path` to your training output
+and run this with `predicted_features` from the masked-face notebook. The
+notebook mask must match the checkpoint's crop size.
+
+```python
+import torch
+from ijepa_rcdm.sana import load_sana_rcdm, sample_sana_rgb
+
+checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+model, vae, scheduler = load_sana_rcdm(
+    checkpoint["sana_checkpoint"],
+    crop_patches=checkpoint["crop_patches"],
+    revision=checkpoint["sana_revision"],
+)
+model.load_trainable_state_dict(checkpoint["trainable"])
+device = predicted_features.device
+crops = sample_sana_rgb(model.to(device), vae.to(device), scheduler, predicted_features)
+```
+
 ## Encode and predict image patches
 
 `ViTEncoder` accepts a batch of channel-first images at the configured square

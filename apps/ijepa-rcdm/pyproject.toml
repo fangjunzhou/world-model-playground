@@ -1,0 +1,20 @@
+[project]
+name = "ijepa-rcdm"
+version = "0.1.0"
+description = "Representation-conditioned diffusion for I-JEPA."
+requires-python = ">=3.12"
+dependencies = [
+    "diffusers[torch]>=0.43.0",
+    "huggingface-hub>=2.6.0",
+    "ijepa",
+    "tensorboard>=2.22.0",
+    "torch>=2.15.0",
+    "tqdm",
+]
+
+[tool.uv.sources]
+ijepa = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

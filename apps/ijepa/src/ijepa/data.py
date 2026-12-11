@@ -149,7 +149,8 @@ class ImageNetBatches(IterableDataset[MaskedBatch]):
     :param image_size: Square crop width and height in pixels.
     :param patch_size: Patch width and height in pixels.
     :param seed: Seed for shuffling, cropping, and masking.
-    :param crop_scale: Range of fractions of the original area to crop.
+    :param crop_scale: Range of fractions of the original area to crop. Use
+        ``None`` to resize each full image.
     :param context_scale: Range of fractions of the patch grid in the context block.
     :param target_scale: Range of fractions of the patch grid in each target block.
     :param target_aspect_ratio: Range of height-to-width ratios for target blocks.
@@ -163,7 +164,7 @@ class ImageNetBatches(IterableDataset[MaskedBatch]):
         image_size: int,
         patch_size: int,
         seed: int,
-        crop_scale: tuple[float, float],
+        crop_scale: tuple[float, float] | None,
         context_scale: tuple[float, float],
         target_scale: tuple[float, float],
         target_aspect_ratio: tuple[float, float],
@@ -220,11 +221,16 @@ class ImageNetBatches(IterableDataset[MaskedBatch]):
     def _prepare_batch(self, rows: list[bytes], rng: Random) -> MaskedBatch:
         pixels = []
         for row in rows:
-            with Image.open(BytesIO(row)) as image:
-                crop = _resized_crop(
-                    image.convert("RGB"), self._image_size, self._crop_scale, rng
-                )
-                pixels.append(np.asarray(crop))
+            with Image.open(BytesIO(row)) as source:
+                image = source.convert("RGB")
+                if self._crop_scale is None:
+                    size = (self._image_size, self._image_size)
+                    image = image.resize(size, Image.Resampling.BILINEAR)
+                else:
+                    image = _resized_crop(
+                        image, self._image_size, self._crop_scale, rng
+                    )
+                pixels.append(np.asarray(image))
         images = torch.from_numpy(np.stack(pixels)).permute(0, 3, 1, 2)
         grid_size = self._grid_size
         area = int(grid_size**2 * rng.uniform(*self._target_scale))
